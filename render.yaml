@@ -1,0 +1,29 @@
+# Render Blueprint 一键部署配置（前后端同时上线）
+services:
+  # 1. 后端服务：FastAPI
+  - type: web
+    name: simple-fastapi-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+
+  # 2. 前端服务：React 静态网站
+  - type: web
+    name: simple-react-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      # 自动获取上方后端的真实 Render 域名（即使 Render 自动加了随机后缀也能自动对齐）
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: simple-fastapi-backend
+          property: host
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
