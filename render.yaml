@@ -17,12 +17,9 @@ services:
     buildCommand: npm install && npm run build
     staticPublishPath: dist
     envVars:
-      # 自动获取上方后端的真实 Render 域名（即使 Render 自动加了随机后缀也能自动对齐）
+      # 浏览器访问后端必须用公网 https://xxx.onrender.com 地址，不能用内网 fromService
       - key: VITE_API_URL
-        fromService:
-          type: web
-          name: simple-fastapi-backend
-          property: host
+        sync: false
     routes:
       - type: rewrite
         source: /*

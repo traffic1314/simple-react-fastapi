@@ -13,6 +13,12 @@ app.add_middleware(
 )
 
 
+# 首页欢迎信息（直接访问后端网址时不再显示 Not Found）
+@app.get("/")
+def root():
+    return {"status": "ok", "message": "FastAPI 后端运行中！请访问 /api/hello 或 /docs"}
+
+
 # 接口 1：前端“取数据”（GET）
 @app.get("/api/hello")
 def say_hello():
