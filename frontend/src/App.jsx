@@ -7,88 +7,76 @@ const rawApiUrl = (import.meta.env.VITE_API_URL || "http://localhost:8000")
 const API_URL = /^https?:\/\//i.test(rawApiUrl) ? rawApiUrl : `https://${rawApiUrl}`;
 
 const STATUS_MAP = {
-  running: { text: "计时中", color: "#2563eb", bg: "#dbeafe" },
-  completed: { text: "已完成", color: "#059669", bg: "#d1fae5" },
-  stopped: { text: "已停止", color: "#64748b", bg: "#e2e8f0" },
+  running: { text: "云端运行中", color: "#2563eb", bg: "#dbeafe" },
+  completed: { text: "仿真完成", color: "#059669", bg: "#d1fae5" },
+  failed: { text: "运行失败", color: "#dc2626", bg: "#fee2e2" },
 };
 
 export default function App() {
   const [name, setName] = useState("");
-  const [duration, setDuration] = useState("15");
-  const [timers, setTimers] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [steps, setSteps] = useState("10");
+  const [simulations, setSimulations] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  // 从后端拉取全部计时器最新进度
-  const fetchTimers = useCallback(async () => {
+  // 拉取所有仿真任务进度
+  const fetchSimulations = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/api/timers`);
+      const res = await fetch(`${API_URL}/api/simulations`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setTimers(data.timers || []);
+      setSimulations(data.simulations || []);
       setError("");
     } catch (err) {
-      setError(`获取计时器失败（${API_URL}）：${err.message}`);
+      setError(`获取仿真列表失败（${API_URL}）：${err.message}`);
     }
   }, []);
 
-  // 页面刚打开时先拉取一次
   useEffect(() => {
-    fetchTimers();
-  }, [fetchTimers]);
+    fetchSimulations();
+  }, [fetchSimulations]);
 
-  // 只要有任意一个计时器处于 running 状态，就每 500ms 轮询一次后端进度
-  const hasRunning = timers.some((t) => t.status === "running");
+  // 只要有任意仿真任务处于 running 状态，就每 1 秒自动轮询 Modal 后端
+  const hasRunning = simulations.some((item) => item.status === "running");
   useEffect(() => {
     if (!hasRunning) return;
-    const intervalId = setInterval(fetchTimers, 500);
-    return () => clearInterval(intervalId);
-  }, [hasRunning, fetchTimers]);
+    const timerId = setInterval(fetchSimulations, 1000);
+    return () => clearInterval(timerId);
+  }, [hasRunning, fetchSimulations]);
 
-  // 提交表单：让后端启动一个新的计时器
-  async function handleStartTimer(e) {
+  // 提交新的云端仿真任务
+  async function handleStart(e) {
     e.preventDefault();
-    const seconds = Number(duration);
-    if (!Number.isInteger(seconds) || seconds < 1) {
-      setError("请输入大于等于 1 的整数秒数");
+    const numSteps = Number(steps);
+    if (!Number.isInteger(numSteps) || numSteps < 1) {
+      setError("请输入大于等于 1 的整数步数");
       return;
     }
 
-    setLoading(true);
+    setSubmitting(true);
     setError("");
     try {
-      const res = await fetch(`${API_URL}/api/timers`, {
+      const res = await fetch(`${API_URL}/api/simulations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, duration: seconds }),
+        body: JSON.stringify({ name, steps: numSteps }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setName("");
-      await fetchTimers();
+      await fetchSimulations();
     } catch (err) {
-      setError(`创建计时器失败：${err.message}`);
+      setError(`提交仿真任务失败：${err.message}`);
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   }
 
-  // 手动停止计时器
-  async function handleStop(id) {
-    try {
-      const res = await fetch(`${API_URL}/api/timers/${id}/stop`, { method: "POST" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await fetchTimers();
-    } catch (err) {
-      setError(`停止失败：${err.message}`);
-    }
-  }
-
-  // 删除计时器
+  // 删除任务记录
   async function handleDelete(id) {
     try {
-      const res = await fetch(`${API_URL}/api/timers/${id}`, { method: "DELETE" });
+      const res = await fetch(`${API_URL}/api/simulations/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await fetchTimers();
+      await fetchSimulations();
     } catch (err) {
       setError(`删除失败：${err.message}`);
     }
@@ -96,20 +84,27 @@ export default function App() {
 
   return (
     <div style={styles.page}>
-      <h1 style={{ margin: "0 0 6px" }}>多任务云端计时器</h1>
-      <p style={{ margin: "0 0 20px", color: "#64748b", fontSize: 14 }}>
-        后端地址：<code>{API_URL}</code> · 轮询状态：
-        <strong>{hasRunning ? "每 0.5 秒同步中" : "已暂停（无运行中任务）"}</strong>
-      </p>
+      <div style={styles.topRow}>
+        <div>
+          <h1 style={{ margin: "0 0 6px" }}>云端仿真监控台（Render + Modal）</h1>
+          <p style={{ margin: 0, color: "#64748b", fontSize: 13 }}>
+            后端地址：<code>{API_URL}</code> · 轮询：
+            <strong>{hasRunning ? "每 1 秒同步中" : "已暂停（无运行中任务）"}</strong>
+          </p>
+        </div>
+        <button type="button" onClick={fetchSimulations} style={styles.refreshBtn}>
+          手动刷新
+        </button>
+      </div>
 
       {error && <div style={styles.errorBox}>{error}</div>}
 
-      {/* 新建计时器表单 */}
-      <form onSubmit={handleStartTimer} style={styles.card}>
+      {/* 提交新仿真任务表单 */}
+      <form onSubmit={handleStart} style={styles.card}>
         <div style={styles.formRow}>
           <input
             type="text"
-            placeholder="任务名称（可选，如：煮鸡蛋）"
+            placeholder="仿真名称（可选，如：慕尼黑场景光线追踪）"
             value={name}
             onChange={(e) => setName(e.target.value)}
             style={{ ...styles.input, flex: 2 }}
@@ -117,47 +112,50 @@ export default function App() {
           <input
             type="number"
             min="1"
-            max="86400"
-            placeholder="时长（秒）"
-            value={duration}
-            onChange={(e) => setDuration(e.target.value)}
+            max="500"
+            placeholder="计算步数"
+            value={steps}
+            onChange={(e) => setSteps(e.target.value)}
             style={{ ...styles.input, flex: 1 }}
             required
           />
-          <button type="submit" disabled={loading} style={styles.primaryBtn}>
-            {loading ? "启动中..." : "启动计时器"}
+          <button type="submit" disabled={submitting} style={styles.primaryBtn}>
+            {submitting ? "提交中..." : "启动云端仿真"}
           </button>
         </div>
 
         <div style={styles.quickRow}>
-          <span style={{ fontSize: 13, color: "#64748b" }}>快捷时长：</span>
-          {[10, 30, 60, 300].map((sec) => (
+          <span style={{ fontSize: 13, color: "#64748b" }}>快捷步数：</span>
+          {[5, 10, 20, 50].map((n) => (
             <button
-              key={sec}
+              key={n}
               type="button"
-              onClick={() => setDuration(String(sec))}
+              onClick={() => setSteps(String(n))}
               style={styles.chipBtn}
             >
-              {sec >= 60 ? `${sec / 60} 分钟` : `${sec} 秒`}
+              {n} 步
             </button>
           ))}
         </div>
       </form>
 
-      {/* 多任务进度列表 */}
+      {/* 多任务实时进度列表 */}
       <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 20 }}>
-        {timers.length === 0 ? (
-          <div style={styles.empty}>还没有计时器，在上面输入秒数启动一个（可以连续启动多个）！</div>
+        {simulations.length === 0 ? (
+          <div style={styles.empty}>
+            还没有仿真任务。点击上方“启动云端仿真”，可同时提交多个任务实时监控！
+          </div>
         ) : (
-          timers.map((t) => {
-            const badge = STATUS_MAP[t.status] || STATUS_MAP.stopped;
+          simulations.map((sim) => {
+            const badge = STATUS_MAP[sim.status] || STATUS_MAP.running;
             return (
-              <div key={t.id} style={styles.card}>
-                <div style={styles.timerHeader}>
+              <div key={sim.id} style={styles.card}>
+                <div style={styles.cardHeader}>
                   <div>
-                    <strong style={{ fontSize: 16 }}>
-                      #{t.id} {t.name}
-                    </strong>
+                    <strong style={{ fontSize: 16 }}>{sim.name}</strong>
+                    <span style={{ marginLeft: 8, fontSize: 12, color: "#94a3b8" }}>
+                      #{sim.id}
+                    </span>
                     <span
                       style={{
                         marginLeft: 10,
@@ -173,45 +171,50 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {t.status === "running" && (
-                      <button
-                        type="button"
-                        onClick={() => handleStop(t.id)}
-                        style={styles.stopBtn}
-                      >
-                        停止
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(t.id)}
-                      style={styles.deleteBtn}
-                    >
-                      删除
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(sim.id)}
+                    style={styles.deleteBtn}
+                  >
+                    删除
+                  </button>
                 </div>
+
+                {/* 当前执行阶段 */}
+                <p style={{ margin: "0 0 10px", fontSize: 14, color: "#334155" }}>
+                  当前阶段：<strong>{sim.stage || "准备中..."}</strong>
+                </p>
 
                 {/* 进度条 */}
                 <div style={styles.barTrack}>
                   <div
                     style={{
                       ...styles.barFill,
-                      width: `${t.progress}%`,
-                      background: t.status === "completed" ? "#10b981" : "#2563eb",
+                      width: `${sim.progress}%`,
+                      background:
+                        sim.status === "completed"
+                          ? "#10b981"
+                          : sim.status === "failed"
+                            ? "#ef4444"
+                            : "#2563eb",
                     }}
                   />
                 </div>
 
-                <div style={styles.timerMeta}>
+                <div style={styles.metaRow}>
                   <span>
-                    已用 <strong>{t.elapsed}s</strong> / 总计 <strong>{t.duration}s</strong>
+                    进度：<strong>{sim.progress}%</strong>（共 {sim.steps} 批）
                   </span>
                   <span>
-                    剩余 <strong>{t.remaining}s</strong>（{t.progress}%）
+                    已耗时：<strong>{sim.elapsed}s</strong>
                   </span>
                 </div>
+
+                {sim.error && (
+                  <p style={{ margin: "8px 0 0", fontSize: 13, color: "#dc2626" }}>
+                    错误详情：{sim.error}
+                  </p>
+                )}
               </div>
             );
           })
@@ -223,11 +226,27 @@ export default function App() {
 
 const styles = {
   page: {
-    maxWidth: 720,
+    maxWidth: 760,
     margin: "36px auto",
     padding: "0 20px",
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif',
     color: "#0f172a",
+  },
+  topRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 12,
+    flexWrap: "wrap",
+    marginBottom: 18,
+  },
+  refreshBtn: {
+    padding: "7px 14px",
+    background: "#f8fafc",
+    border: "1px solid #cbd5e1",
+    borderRadius: 8,
+    fontSize: 13,
+    cursor: "pointer",
   },
   card: {
     background: "#ffffff",
@@ -280,20 +299,11 @@ const styles = {
     fontSize: 12,
     cursor: "pointer",
   },
-  timerHeader: {
+  cardHeader: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 12,
-  },
-  stopBtn: {
-    padding: "4px 10px",
-    background: "#fffbeb",
-    color: "#b45309",
-    border: "1px solid #fde68a",
-    borderRadius: 6,
-    fontSize: 12,
-    cursor: "pointer",
+    marginBottom: 8,
   },
   deleteBtn: {
     padding: "4px 10px",
@@ -313,9 +323,9 @@ const styles = {
   },
   barFill: {
     height: "100%",
-    transition: "width 0.3s ease",
+    transition: "width 0.35s ease",
   },
-  timerMeta: {
+  metaRow: {
     display: "flex",
     justifyContent: "space-between",
     marginTop: 8,
